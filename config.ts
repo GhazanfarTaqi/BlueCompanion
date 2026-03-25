@@ -1,7 +1,13 @@
-// ─── Change this to your laptop/Pi IP address ─────────────────────────────
-// Run `ipconfig` on Windows or `hostname -I` on Pi to find it
-export const SERVER_IP   = '192.168.1.2';
+// Default IP shown in the connect screen input field
+export const DEFAULT_IP   = '192.168.1.2';
+export const WS_PORT      = 8000;
+export const WEBRTC_PORT  = 8000;
 
-export const WS_URL      = `ws://${SERVER_IP}:8000/ws/robot`;
-export const WEBRTC_URL  = `http://${SERVER_IP}:8000/offer`;
-export const HEALTH_URL  = `http://${SERVER_IP}:8000/health`;
+// Build URLs from a given IP
+export const makeWsUrl     = (ip: string) => `ws://${ip}:${WS_PORT}/ws/robot`;
+export const makeFrameUrl  = (ip: string) => `http://${ip}:${WS_PORT}/frame`;
+export const makeHealthUrl = (ip: string) => `http://${ip}:${WS_PORT}/health`;
+export const makeOfferUrl  = (ip: string) => `http://${ip}:${WEBRTC_PORT}/offer`;
+
+// AsyncStorage key
+export const STORAGE_KEY_IP = '@blue_server_ip';

@@ -5,8 +5,7 @@ import {
   StatusBar, SafeAreaView,
 } from 'react-native';
 import { router } from 'expo-router';
-import { useRobotSocket } from '../hooks/useRobotSocket';
-import { WS_URL } from '../config';
+import { useRobot } from '../context/RobotContext';
 
 // ─── Design Tokens ────────────────────────────────────────────────────────────
 const C = {
@@ -103,14 +102,11 @@ const BottomNav: React.FC<{ activeTab: NavTab }> = ({ activeTab }) => {
 
 // ─── Main Screen ──────────────────────────────────────────────────────────────
 export default function TelemetryScreen() {
-  const { status, telemetry, latency, sendCommand } = useRobotSocket(WS_URL);
+  const { status, telemetry, latency, sendCommand, serverIp, disconnect } = useRobot();
   const [activeMode, setActiveMode] = useState<OperationMode>('Standby');
 
-  // Keep mode in sync with server
   useEffect(() => {
-    if (telemetry?.vitals?.mode) {
-      setActiveMode(telemetry.vitals.mode as OperationMode);
-    }
+    if (telemetry?.vitals?.mode) setActiveMode(telemetry.vitals.mode as OperationMode);
   }, [telemetry?.vitals?.mode]);
 
   const handleModeSelect = (mode: OperationMode) => {
@@ -118,7 +114,6 @@ export default function TelemetryScreen() {
     sendCommand({ type: 'SET_MODE', mode });
   };
 
-  // ── Derived values ─────────────────────────────────────────────────────────
   const battery = telemetry?.vitals?.battery ?? 0;
   const temp    = telemetry?.vitals?.temp    ?? 0;
   const dets    = telemetry?.detections      ?? [];
@@ -128,10 +123,7 @@ export default function TelemetryScreen() {
   const tempLabel = temp >= 70 ? 'WARNING' : temp >= 60 ? 'Elevated' : 'Normal';
   const latColor  = latency < 50 ? C.green : latency < 150 ? C.amber : C.red;
   const latLabel  = latency < 50 ? 'Excellent' : latency < 150 ? 'Fair' : 'Poor';
-
-  const dotColor =
-    status === 'connected'  ? C.green :
-    status === 'connecting' ? C.amber : C.red;
+  const dotColor  = status === 'connected' ? C.green : status === 'connecting' ? C.amber : C.red;
 
   const modes: Array<{ id: OperationMode; icon: string; name: string; desc: string }> = [
     { id: 'Patrol',  icon: '🛡️', name: 'PATROL',          desc: 'Autonomous sweep'  },
@@ -148,11 +140,19 @@ export default function TelemetryScreen() {
       <View style={styles.header}>
         <View>
           <Text style={styles.logoText}>BLUE</Text>
-          <Text style={styles.logoSub}>COMPANION V2.1</Text>
+          <Text style={styles.logoSub}>{serverIp}</Text>
         </View>
         <View style={styles.headerRight}>
           <Text style={[styles.connStatus, { color: dotColor }]}>{status.toUpperCase()}</Text>
           <StatusDot color={dotColor} />
+          {/* Settings — go back to connect screen */}
+          <TouchableOpacity
+            onPress={() => { disconnect(); router.replace('/connect'); }}
+            style={styles.settingsBtn}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.settingsIcon}>⚙️</Text>
+          </TouchableOpacity>
         </View>
       </View>
       <View style={styles.headerDivider} />
@@ -186,28 +186,21 @@ export default function TelemetryScreen() {
         <Text style={styles.sectionLabel}>OPERATION MODE</Text>
         <View style={styles.modeGrid}>
           {modes.map(m => (
-            <ModeCard
-              key={m.id} id={m.id} icon={m.icon}
-              name={m.name} description={m.desc}
-              isActive={activeMode === m.id}
-              onSelect={handleModeSelect}
-            />
+            <ModeCard key={m.id} id={m.id} icon={m.icon} name={m.name}
+              description={m.desc} isActive={activeMode === m.id} onSelect={handleModeSelect} />
           ))}
         </View>
 
         {/* System Log */}
         <Text style={styles.sectionLabel}>SYSTEM LOG</Text>
         <View style={styles.logBox}>
-          {/* Connection status line */}
           {status !== 'connected' && (
             <View style={styles.logEntry}>
               <Text style={[styles.logText, { color: status === 'connecting' ? C.amber : C.red }]}>
-                {status === 'connecting' ? '⏳  Connecting to robot...' : '❌  Connection failed — check IP in config.ts'}
+                {status === 'connecting' ? '⏳  Connecting...' : '❌  Not connected — go to Settings to reconnect'}
               </Text>
             </View>
           )}
-
-          {/* YOLO detections */}
           {status === 'connected' && dets.length === 0 && (
             <View style={styles.logEntry}>
               <Text style={[styles.logText, { color: C.textMuted }]}>Waiting for detections...</Text>
@@ -216,19 +209,13 @@ export default function TelemetryScreen() {
           {dets.map((d, i) => (
             <View key={i} style={styles.logEntry}>
               <Text style={styles.logTs}>{new Date().toLocaleTimeString('en-GB')}</Text>
-              <Text style={styles.logText}>
-                {`[YOLO] ${d.label} ${(d.conf * 100).toFixed(0)}% — ${d.pos}`}
-              </Text>
+              <Text style={styles.logText}>{`[YOLO] ${d.label} ${(d.conf * 100).toFixed(0)}% — ${d.pos}`}</Text>
             </View>
           ))}
-
-          {/* Last command echoed from server */}
           {telemetry?.vitals?.last_command && telemetry.vitals.last_command !== 'None' && (
             <View style={[styles.logEntry, { marginTop: 4 }]}>
               <Text style={styles.logTs}>{new Date().toLocaleTimeString('en-GB')}</Text>
-              <Text style={[styles.logText, { color: C.accent }]}>
-                {`[CMD] ${telemetry.vitals.last_command}`}
-              </Text>
+              <Text style={[styles.logText, { color: C.accent }]}>{`[CMD] ${telemetry.vitals.last_command}`}</Text>
             </View>
           )}
         </View>
@@ -245,10 +232,12 @@ const styles = StyleSheet.create({
   safeArea:       { flex: 1, backgroundColor: C.bgPrimary },
   header:         { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 14, backgroundColor: C.bgSurface },
   logoText:       { fontFamily: 'ShareTechMono-Regular', fontSize: 22, letterSpacing: 6, color: C.accent },
-  logoSub:        { fontFamily: 'ShareTechMono-Regular', fontSize: 11, letterSpacing: 2, color: C.textMuted, marginTop: 2 },
+  logoSub:        { fontFamily: 'ShareTechMono-Regular', fontSize: 10, color: C.textMuted, letterSpacing: 1, marginTop: 2 },
   headerRight:    { flexDirection: 'row', alignItems: 'center', gap: 8 },
   connStatus:     { fontFamily: 'ShareTechMono-Regular', fontSize: 10, letterSpacing: 1 },
   statusDot:      { width: 8, height: 8, borderRadius: 4 },
+  settingsBtn:    { marginLeft: 4, padding: 4 },
+  settingsIcon:   { fontSize: 16 },
   headerDivider:  { height: 1, backgroundColor: C.accent, opacity: 0.4 },
   scroll:         { flex: 1 },
   scrollContent:  { paddingBottom: 20 },
